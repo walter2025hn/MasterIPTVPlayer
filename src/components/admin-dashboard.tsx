@@ -96,6 +96,8 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
       <nav className="admin-nav">
         <Link className="admin-nav-link" href="/admin/notifications"><span>♧</span> Notificaciones</Link>
         <Link className="admin-nav-link" href="/admin/support"><span>✉</span> Soporte</Link>
+        <Link className="admin-nav-link" href="/admin/settings"><span>⚙</span> Configuración</Link>
+        <Link className="admin-nav-link" href="/admin/audit"><span>▤</span> Auditoría</Link>
       </nav>
       <div className="admin-sidebar-bottom">
         <div className="admin-secure-card"><span>✦</span><b>Panel protegido</b><small>Acceso exclusivo de administración.</small></div>
