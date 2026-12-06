@@ -90,6 +90,7 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
         <a className="admin-nav-link" href="#customers"><span>♙</span> Clientes</a>
         <a className="admin-nav-link" href="#activity"><span>◷</span> Actividad</a>
         <a className="admin-nav-link" href="#resources"><span>▣</span> Recursos</a>
+        <Link className="admin-nav-link" href="/admin/system"><span>◉</span> Estado del sistema</Link>
       </nav>
       <div className="admin-side-label admin-side-label-spaced">GESTIÓN</div>
       <nav className="admin-nav">
