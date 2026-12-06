@@ -2,8 +2,14 @@ name: Build Master IPTV Player APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'android/app/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-apk.yml'
   push:
-    branches: [main]
+    branches: [main, performance-ux]
     paths:
       - 'android/app/**'
       - '*.gradle.kts'
