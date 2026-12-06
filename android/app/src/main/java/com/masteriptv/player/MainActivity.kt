@@ -13,6 +13,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,6 +38,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -70,45 +75,104 @@ fun MasterPlayerApp() {
     var channels by remember { mutableStateOf(listOf<Channel>()) }
     var selected by remember { mutableStateOf<Channel?>(null) }
     var query by remember { mutableStateOf("") }
+    var categoryFilter by remember { mutableStateOf("Todos") }
+    var favorites by remember { mutableStateOf(setOf<String>()) }
+    var refreshing by remember { mutableStateOf(false) }
+    var cacheLoaded by remember { mutableStateOf(false) }
+    var loadedFromCache by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf("Inicio") }
+    val scope = rememberCoroutineScope()
     val player=remember { ExoPlayer.Builder(context).build() }
     fun play(channel:Channel) { selected=channel; player.setMediaItem(MediaItem.fromUri(channel.url)); player.prepare(); player.playWhenReady=true }
     DisposableEffect(Unit) { onDispose { player.release() } }
 
     LaunchedEffect(Unit) {
-        val saved=withContext(Dispatchers.IO) { runCatching { context.openFileInput("master_playlist.m3u").bufferedReader().use { it.readText() } }.getOrNull() }
-        if(!saved.isNullOrBlank()) { channels=parseM3u(saved); if(channels.isNotEmpty()) { activated=true; status="Lista guardada: "+channels.size+" elementos." } }
-    }
-    LaunchedEffect(pairingCode,activated) {
-        val expires=System.currentTimeMillis()+10*60*1000
-        while(!activated && System.currentTimeMillis()<expires) {
-            try {
-                val result=withContext(Dispatchers.IO) {
-                    httpPostJson("$SUPABASE_URL/functions/v1/redeem-device-pairing",
-                        JSONObject().put("code",pairingCode).put("fingerprint",fingerprint).put("deviceName",deviceName).put("platform",platform))
-                }
-                if(result.optBoolean("success")) {
-                    val deviceId=result.optString("device_id")
-                    status="Dispositivo vinculado. Cargando tu lista…"
-                    val text=withContext(Dispatchers.IO) {
-                        httpPostText("$WEB_PANEL/api/player/playlist",JSONObject().put("deviceId",deviceId).put("fingerprint",fingerprint))
-                    }
-                    val parsed=parseM3u(text)
-                    if(parsed.isEmpty()) error("La lista activada no contiene elementos reproducibles.")
-                    context.openFileOutput("master_playlist.m3u",0).use { it.write(text.toByteArray()) }
-                    channels=parsed; activated=true; status="¡Dispositivo activado! "+parsed.size+" elementos cargados."; page="Canales"
-                    break
-                }
-            } catch(e:Exception) {
-                val reason=e.message.orEmpty()
-                if(reason.contains("cuenta",true)||reason.contains("límite",true)||reason.contains("suspendida",true)||reason.contains("plan",true)) { status=reason; break }
-            }
-            delay(2500)
+        val saved = withContext(Dispatchers.IO) {
+            runCatching { context.openFileInput("master_playlist.m3u").bufferedReader().use { it.readText() } }.getOrNull()
         }
-        if(!activated && status.startsWith("Esperando")) status="El código venció. Cierra y abre la app para generar uno nuevo."
+        favorites = context.getSharedPreferences("master_player", MODE_PRIVATE).getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
+        if (!saved.isNullOrBlank()) {
+            val cached = parseM3u(saved)
+            if (cached.isNotEmpty()) {
+                channels = cached
+                activated = true
+                loadedFromCache = true
+                status = "Catálogo disponible · ${cached.size} elementos."
+            }
+        }
+        cacheLoaded = true
     }
 
-    val visible=channels.filter { it.name.contains(query,true) }
+    // Al iniciar, el catálogo local aparece primero; la red solo se usa para actualizarlo.
+    LaunchedEffect(cacheLoaded, loadedFromCache, activated) {
+        if (!cacheLoaded || !loadedFromCache || !activated) return@LaunchedEffect
+        val deviceId = context.getSharedPreferences("master_player", MODE_PRIVATE).getString("device_id", null) ?: return@LaunchedEffect
+        refreshing = true
+        try {
+            val text = withContext(Dispatchers.IO) {
+                httpPostText("$WEB_PANEL/api/player/playlist", JSONObject().put("deviceId", deviceId).put("fingerprint", fingerprint))
+            }
+            val parsed = withContext(Dispatchers.Default) { parseM3u(text) }
+            if (parsed.isNotEmpty()) {
+                withContext(Dispatchers.IO) { context.openFileOutput("master_playlist.m3u", 0).use { it.write(text.toByteArray()) } }
+                channels = parsed
+                status = "Catálogo actualizado · ${parsed.size} elementos."
+            }
+        } catch (_: Exception) {
+            status = "Mostrando catálogo guardado. No se pudo comprobar la actualización."
+        } finally { refreshing = false }
+    }
+
+    LaunchedEffect(pairingCode, activated, cacheLoaded) {
+        if (!cacheLoaded || activated) return@LaunchedEffect
+        val expires = System.currentTimeMillis() + 10 * 60 * 1000
+        var waitMs = 1000L
+        while (!activated && System.currentTimeMillis() < expires) {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    httpPostJson("$SUPABASE_URL/functions/v1/redeem-device-pairing",
+                        JSONObject().put("code", pairingCode).put("fingerprint", fingerprint).put("deviceName", deviceName).put("platform", platform))
+                }
+                if (result.optBoolean("success")) {
+                    val deviceId = result.optString("device_id")
+                    context.getSharedPreferences("master_player", MODE_PRIVATE).edit().putString("device_id", deviceId).apply()
+                    status = "Dispositivo vinculado. Cargando catálogo…"
+                    val text = withContext(Dispatchers.IO) {
+                        httpPostText("$WEB_PANEL/api/player/playlist", JSONObject().put("deviceId", deviceId).put("fingerprint", fingerprint))
+                    }
+                    val parsed = withContext(Dispatchers.Default) { parseM3u(text) }
+                    if (parsed.isEmpty()) error("La lista activada no contiene elementos reproducibles.")
+                    withContext(Dispatchers.IO) { context.openFileOutput("master_playlist.m3u", 0).use { it.write(text.toByteArray()) } }
+                    channels = parsed
+                    activated = true
+                    status = "¡Dispositivo activado! ${parsed.size} elementos cargados."
+                    page = "Canales"
+                    break
+                }
+            } catch (e: Exception) {
+                val reason = e.message.orEmpty()
+                if (reason.contains("cuenta", true) || reason.contains("límite", true) || reason.contains("suspendida", true) || reason.contains("plan", true)) {
+                    status = reason
+                    break
+                }
+            }
+            delay(waitMs)
+            waitMs = (waitMs + 750L).coerceAtMost(3000L)
+        }
+        if (!activated && status.startsWith("Esperando")) status = "El código venció. Cierra y abre la app para generar uno nuevo."
+    }
+
+    fun toggleFavorite(url: String) {
+        favorites = if (url in favorites) favorites - url else favorites + url
+        context.getSharedPreferences("master_player", MODE_PRIVATE).edit().putStringSet("favorites", favorites).apply()
+    }
+
+    val groups = channels.map { it.group }.filter { it.isNotBlank() && it != "General" }.distinct().sorted()
+    val filtered = channels.filter { channel ->
+        channel.name.contains(query, true) &&
+            (categoryFilter == "Todos" || (categoryFilter == "Favoritos" && channel.url in favorites) || channel.group.equals(categoryFilter, true))
+    }
+    val visible = filtered
     MaterialTheme(colorScheme=darkColorScheme(primary=Blue,background=Navy,surface=Panel,onBackground=Color.White,onSurface=Color.White)) {
         Scaffold(containerColor=Navy,bottomBar={
             if(activated) NavigationBar(containerColor=Panel,contentColor=Color.White) {
@@ -156,12 +220,36 @@ fun MasterPlayerApp() {
                                 }
                             }
                             Spacer(Modifier.height(16.dp)); Text("CONTINUAR VIENDO",color=Cyan,fontSize=10.sp,fontWeight=FontWeight.Bold)
-                            channels.take(6).forEach { item -> ChannelRow(item) { play(item) } }
+                            channels.take(6).forEach { item -> ChannelRow(item, item.url in favorites, { toggleFavorite(item.url) }) { play(item) } }
                         }
                         else -> Column(Modifier.fillMaxSize().padding(horizontal=16.dp)) {
-                            OutlinedTextField(value=query,onValueChange={query=it.uppercase()},modifier=Modifier.fillMaxWidth(),singleLine=true,
-                                placeholder={Text("BUSCAR CANALES, PELÍCULAS O SERIES")},leadingIcon={Icon(Icons.Default.Search,null)})
-                            Spacer(Modifier.height(8.dp)); LazyColumn(Modifier.fillMaxSize()) { items(visible) { item -> ChannelRow(item) { play(item) } } }
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                OutlinedTextField(value=query,onValueChange={query=it.uppercase()},modifier=Modifier.weight(1f),singleLine=true,
+                                    placeholder={Text("BUSCAR CANALES, PELÍCULAS O SERIES")},leadingIcon={Icon(Icons.Default.Search,null)},
+                                    trailingIcon={if(query.isNotEmpty()) IconButton(onClick={query=""}) { Icon(Icons.Default.Clear,"Limpiar") }})
+                                IconButton(onClick={
+                                    val deviceId=context.getSharedPreferences("master_player", MODE_PRIVATE).getString("device_id", null)
+                                    if(deviceId!=null && !refreshing) scope.launch {
+                                        refreshing=true
+                                        try {
+                                            val text=withContext(Dispatchers.IO) { httpPostText("$WEB_PANEL/api/player/playlist",JSONObject().put("deviceId",deviceId).put("fingerprint",fingerprint)) }
+                                            val parsed=withContext(Dispatchers.Default) { parseM3u(text) }
+                                            if(parsed.isNotEmpty()) {
+                                                withContext(Dispatchers.IO) { context.openFileOutput("master_playlist.m3u",0).use { it.write(text.toByteArray()) } }
+                                                channels=parsed; status="Catálogo actualizado · ${parsed.size} elementos."
+                                            }
+                                        } catch(_:Exception) { status="No se pudo actualizar. Conservamos el catálogo guardado." }
+                                        finally { refreshing=false }
+                                    }
+                                },enabled=!refreshing) { if(refreshing) CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) else Icon(Icons.Default.Refresh,"Actualizar",tint=Cyan) }
+                            }
+                            Row(Modifier.fillMaxWidth().padding(vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                (listOf("Todos","Favoritos") + groups).take(8).forEach { group ->
+                                    FilterChip(selected=categoryFilter==group,onClick={categoryFilter=group},label={Text(group,maxLines=1)})
+                                }
+                            }
+                            Text("${filtered.size} elementos",color=Muted,fontSize=11.sp,modifier=Modifier.padding(bottom=5.dp))
+                            LazyColumn(Modifier.fillMaxSize()) { items(visible) { item -> ChannelRow(item,item.url in favorites,{toggleFavorite(item.url)}) { play(item) } } }
                         }
                     }
                 }
@@ -171,10 +259,11 @@ fun MasterPlayerApp() {
 }
 
 @Composable
-private fun ChannelRow(channel:Channel,onClick:()->Unit) {
+private fun ChannelRow(channel:Channel,isFavorite:Boolean,onFavorite:()->Unit,onClick:()->Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical=5.dp).background(Panel,RoundedCornerShape(10.dp)).clickable { onClick() }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
         Box(Modifier.size(35.dp).background(Blue.copy(alpha=.18f),RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center) { Icon(Icons.Default.LiveTv,null,tint=Cyan) }
-        Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text(channel.name,fontSize=12.sp,fontWeight=FontWeight.SemiBold); Text(channel.group,fontSize=10.sp,color=Muted) }
+        Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text(channel.name,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1); Text(channel.group,fontSize=10.sp,color=Muted,maxLines=1) }
+        IconButton(onClick=onFavorite,modifier=Modifier.size(36.dp)) { Icon(if(isFavorite) Icons.Default.Star else Icons.Default.StarBorder,contentDescription="Favorito",tint=if(isFavorite) Cyan else Muted) }
         Icon(Icons.Default.PlayArrow,null,tint=Cyan)
     }
 }
