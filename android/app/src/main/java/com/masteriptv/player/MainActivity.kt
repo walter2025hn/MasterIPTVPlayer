@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -70,7 +72,16 @@ fun MasterPlayerApp() {
     val androidId=remember { Settings.Secure.getString(context.contentResolver,Settings.Secure.ANDROID_ID) ?: "master-device" }
     val fingerprint=remember { sha256(androidId) }
     val deviceName=remember { android.os.Build.MODEL ?: "Android" }
-    val platform=remember { if(context.packageManager.hasSystemFeature("android.software.leanback")) "android_tv" else "android_phone" }
+    val platform=remember {
+        val pm = context.packageManager
+        val uiMode = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK
+        when {
+            pm.hasSystemFeature("amazon.hardware.fire_tv") || android.os.Build.MANUFACTURER.equals("Amazon", true) -> "fire_tv"
+            pm.hasSystemFeature("android.software.leanback") || uiMode == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION -> "android_tv"
+            else -> "android_phone"
+        }
+    }
+    val isTvDevice = platform != "android_phone"
     val pairingCode=remember { Random.nextInt(0,1_000_000).toString().padStart(6,'0') }
     val qrBitmap=remember(pairingCode) { makeQrBitmap("$WEB_PANEL/devices?code=$pairingCode") }
     var status by remember { mutableStateOf("Esperando que vincules este dispositivo desde el panel de cliente.") }
@@ -217,7 +228,7 @@ fun MasterPlayerApp() {
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).background(Navy)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Image(painter=painterResource(R.drawable.master_logo),contentDescription="Master IPTV Player",modifier=Modifier.size(46.dp))
+                    Image(painter=painterResource(R.drawable.master_logo),contentDescription="Master IPTV Player",modifier=Modifier.size(if(isTvDevice) 58.dp else 46.dp))
                     Spacer(Modifier.width(12.dp))
                     Column { Text("MASTER",fontWeight=FontWeight.ExtraBold,letterSpacing=2.sp,fontSize=17.sp); Text("IPTV PLAYER",fontSize=9.sp,letterSpacing=2.sp,color=Cyan) }
                     Spacer(Modifier.weight(1f)); Text(if(activated) "CONECTADO" else "VINCULAR TV",fontSize=9.sp,color=if(activated) Cyan else Muted)
@@ -229,20 +240,20 @@ fun MasterPlayerApp() {
                         TextButton(onClick={player.pause();selected=null}) { Text("Cerrar") }
                     }
                 } else if(!activated) {
-                    Column(Modifier.fillMaxSize().padding(horizontal=20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                    Column(Modifier.fillMaxSize().padding(horizontal=if(isTvDevice) 48.dp else 20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                         Image(painter=painterResource(R.drawable.master_logo),contentDescription="Logo Master IPTV Player",modifier=Modifier.size(104.dp))
                         Spacer(Modifier.height(12.dp))
                         Text("VINCULA TU DISPOSITIVO",color=Cyan,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.5.sp)
                         Spacer(Modifier.height(8.dp)); Text("Escanea el QR o escribe este código en tu panel de cliente",color=Color.White,fontSize=14.sp)
                         Spacer(Modifier.height(20.dp))
-                        qrBitmap?.let { Image(bitmap=it.asImageBitmap(),contentDescription="Código QR para vincular Master IPTV Player",modifier=Modifier.size(190.dp).background(Color.White,RoundedCornerShape(12.dp)).padding(8.dp)) }
+                        qrBitmap?.let { Image(bitmap=it.asImageBitmap(),contentDescription="Código QR para vincular Master IPTV Player",modifier=Modifier.size(if(isTvDevice) 230.dp else 190.dp).background(Color.White,RoundedCornerShape(12.dp)).padding(8.dp)) }
                         Spacer(Modifier.height(16.dp)); Text(pairingCode,color=Color.White,fontSize=36.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=8.sp)
                         Spacer(Modifier.height(12.dp)); Text(status,color=Muted,fontSize=12.sp)
                         Spacer(Modifier.height(8.dp)); Text("El código es válido durante 10 minutos.",color=Muted,fontSize=10.sp)
                     }
                 } else {
                     when(page) {
-                        "Inicio" -> Column(Modifier.fillMaxSize().padding(18.dp)) {
+                        "Inicio" -> Column(Modifier.fillMaxSize().padding(if(isTvDevice) 28.dp else 18.dp)) {
                             Text("Tu entretenimiento",fontSize=23.sp,fontWeight=FontWeight.Bold)
                             Text(status,color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=6.dp,bottom=18.dp))
                             Box(Modifier.fillMaxWidth().height(130.dp).background(Panel,RoundedCornerShape(18.dp)),contentAlignment=Alignment.Center) {
@@ -293,7 +304,17 @@ fun MasterPlayerApp() {
 
 @Composable
 private fun ChannelRow(channel:Channel,isFavorite:Boolean,onFavorite:()->Unit,onClick:()->Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical=5.dp).background(Panel,RoundedCornerShape(10.dp)).clickable { onClick() }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(vertical=5.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .border(if(focused) 2.dp else 1.dp, if(focused) Cyan else Color.Transparent, RoundedCornerShape(10.dp))
+            .background(if(focused) Blue.copy(alpha=.22f) else Panel,RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(13.dp),
+        verticalAlignment=Alignment.CenterVertically
+    ) {
         Box(Modifier.size(35.dp).background(Blue.copy(alpha=.18f),RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center) { Icon(Icons.Default.LiveTv,null,tint=Cyan) }
         Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text(channel.name,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1); Text(channel.group,fontSize=10.sp,color=Muted,maxLines=1) }
         IconButton(onClick=onFavorite,modifier=Modifier.size(36.dp)) { Icon(if(isFavorite) Icons.Default.Star else Icons.Default.StarBorder,contentDescription="Favorito",tint=if(isFavorite) Cyan else Muted) }
