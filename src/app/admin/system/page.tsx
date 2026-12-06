@@ -14,7 +14,7 @@ export default async function AdminSystemPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  if (user.app_metadata?.role !== "admin") redirect("/");
+  if (!["admin", "superadmin"].includes(String(user.app_metadata?.role ?? ""))) redirect("/");
 
   const definitions = [
     { table: "profiles", label: "Perfiles de clientes", description: "Cuentas registradas" },
