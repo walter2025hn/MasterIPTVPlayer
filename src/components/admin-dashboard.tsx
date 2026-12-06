@@ -25,10 +25,12 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
   const [newPlan,setNewPlan]=useState("free");
   const [newLimit,setNewLimit]=useState("3");
   const [showCreate,setShowCreate]=useState(false);
-  const [refresh,setRefresh]=useState(0);
 
   const planMap=useMemo(()=>new Map(plans.map(p=>[p.user_id,p])),[plans]);
   const filtered=customers.filter(c=>(c.email??"").toLowerCase().includes(query.toLowerCase())||(c.display_name??"").toLowerCase().includes(query.toLowerCase()));
+  const activeDevices=devices.filter(d=>d.status==="active").length;
+  const premiumCustomers=plans.filter(p=>p.plan_type==="premium").length;
+  const suspended=customers.filter(c=>c.account_status!=="active").length;
 
   async function createCustomer(e:FormEvent){
     e.preventDefault();setBusy(true);setError("");setMessage("");
@@ -48,7 +50,7 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
     const {error}=await supabase.from("customer_plans").upsert({
       user_id:customerId,plan_type:planType,monthly_activation_limit:planType==="premium"?0:Math.max(0,limit),
       monthly_activation_count:existing?.monthly_activation_count??0,
-      counter_month: new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10),
+      counter_month:new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10),
       expires_at:expiry?new Date(`${expiry}T23:59:59`).toISOString():null
     });
     if(error)setError(error.message);else{setMessage("Plan y límite actualizados.");window.location.reload();}
@@ -71,7 +73,7 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
     setBusy(false);
   }
 
-  async function revokeDevice(id:string,userId:string){
+  async function revokeDevice(id:string){
     if(!window.confirm("¿Revocar este dispositivo?"))return;
     setBusy(true);setError("");setMessage("");
     const {error}=await supabase.from("devices").update({status:"revoked",revoked_at:new Date().toISOString()}).eq("id",id);
@@ -79,42 +81,63 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
     setBusy(false);
   }
 
-  return <main className="admin-page">
-    <header className="admin-header">
-      <Link className="brand" href="/"><img className="brand-logo" src="/master-logo.svg" alt="Master IPTV Player" /><span><strong>MASTER</strong><small>IPTV PLAYER</small></span></Link>
-      <div className="admin-header-actions"><span className="admin-live-dot">● Administrador</span><Link className="admin-back" href="/admin/payments">Pagos Premium</Link><Link className="admin-back" href="/admin/support">Soporte</Link><Link className="admin-back" href="/admin/notifications">Notificaciones</Link><Link className="admin-back" href="/">← Panel de cliente</Link></div>
-    </header>
-    <div className="admin-content">
-      <div className="eyebrow">CENTRO DE CONTROL · MASTER IPTV PLAYER</div>
-      <div className="admin-title-row"><div><h1>Panel de <span>administración</span></h1><p className="subtitle">Gestiona clientes, planes, listas y dispositivos desde un solo lugar.</p></div><button className="admin-primary" onClick={()=>setShowCreate(v=>!v)}>＋ Crear cliente</button></div>
-      {error&&<div className="form-alert error">{error}</div>}{message&&<div className="form-alert success">{message}</div>}
+  return <main className="admin-workspace">
+    <aside className="admin-sidebar">
+      <Link className="admin-brand" href="/"><img src="/master-logo.svg" alt="Master IPTV Player"/><span><b>MASTER</b><small>IPTV PLAYER</small></span></Link>
+      <div className="admin-side-label">CENTRO DE CONTROL</div>
+      <nav className="admin-nav">
+        <a className="admin-nav-link selected" href="#overview"><span>◈</span> Resumen</a>
+        <a className="admin-nav-link" href="#customers"><span>♙</span> Clientes</a>
+        <a className="admin-nav-link" href="#activity"><span>◷</span> Actividad</a>
+        <a className="admin-nav-link" href="#resources"><span>▣</span> Recursos</a>
+      </nav>
+      <div className="admin-side-label admin-side-label-spaced">GESTIÓN</div>
+      <nav className="admin-nav">
+        <Link className="admin-nav-link" href="/admin/notifications"><span>♧</span> Notificaciones</Link>
+        <Link className="admin-nav-link" href="/admin/support"><span>✉</span> Soporte</Link>
+      </nav>
+      <div className="admin-sidebar-bottom">
+        <div className="admin-secure-card"><span>✦</span><b>Panel protegido</b><small>Acceso exclusivo de administración.</small></div>
+        <Link className="admin-return-link" href="/">← Volver al panel de cliente</Link>
+      </div>
+    </aside>
 
-      {showCreate&&<section className="admin-section admin-create-card"><div className="admin-section-head"><div><h2>Crear cuenta de cliente</h2><p>La cuenta se activa al crearla y el cliente puede iniciar sesión inmediatamente.</p></div><button className="admin-close" onClick={()=>setShowCreate(false)}>×</button></div>
-        <form className="admin-create-form" onSubmit={createCustomer}>
-          <label>Nombre<input value={name} onChange={e=>setName(e.target.value)} required placeholder="Nombre del cliente"/></label>
-          <label>Correo electrónico<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="cliente@correo.com"/></label>
-          <label>Contraseña inicial<input type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} required placeholder="Mínimo 8 caracteres"/></label>
-          <label>Plan<select value={newPlan} onChange={e=>setNewPlan(e.target.value)}><option value="free">Gratis</option><option value="premium">Premium</option></select></label>
-          {newPlan==="free"&&<label>Límite de activaciones al mes<input type="number" min="0" max="1000" value={newLimit} onChange={e=>setNewLimit(e.target.value)}/></label>}
-          <button className="admin-primary" disabled={busy}>{busy?"Creando…":"Crear cuenta y activar"}</button>
-        </form>
-      </section>}
+    <section className="admin-main">
+      <header className="admin-topbar">
+        <div><span className="admin-breadcrumb">MASTER IPTV PLAYER</span><span className="admin-breadcrumb-sep">/</span><b>Administración</b></div>
+        <div className="admin-top-right"><span className="admin-online-dot"/><span>Sistema de administración</span><span className="admin-avatar">AD</span></div>
+      </header>
 
-      <section className="admin-metrics">
-        <article className="stat-card"><div className="stat-note">CLIENTES REGISTRADOS</div><div className="stat-value">{customers.length}</div></article>
-        <article className="stat-card"><div className="stat-note">DISPOSITIVOS ACTIVOS</div><div className="stat-value">{devices.filter(d=>d.status==="active").length}</div></article>
-        <article className="stat-card"><div className="stat-note">CLIENTES PREMIUM</div><div className="stat-value">{plans.filter(p=>p.plan_type==="premium").length}</div></article>
-      </section>
+      <div className="admin-content" id="overview">
+        <div className="admin-hero">
+          <div><div className="eyebrow">PANEL DE CONTROL · VISIÓN GENERAL</div><h1>Administración <span>Master</span></h1><p className="subtitle">Controla clientes, planes, dispositivos y actividad desde un solo lugar.</p></div>
+          <button className="admin-primary admin-create-trigger" onClick={()=>setShowCreate(v=>!v)}>＋ Nuevo cliente</button>
+        </div>
+        {error&&<div className="form-alert error">{error}</div>}{message&&<div className="form-alert success">{message}</div>}
 
-      <section className="admin-section">
-        <div className="admin-section-head admin-search-head"><div><h2>Clientes</h2><p>Modifica planes, límites y estado de cada cuenta.</p></div><input className="admin-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar por nombre o correo…"/></div>
-        <div className="admin-customer-list">
-          {filtered.map(c=>{
-            const p=planMap.get(c.id);
-            const cs=sources.filter(s=>s.user_id===c.id);
-            const ds=devices.filter(d=>d.user_id===c.id);
-            return <article className="admin-customer-card" key={c.id}>
-              <div className="admin-customer-top"><div><strong>{c.display_name||"Cliente"}</strong><small>{c.email}</small><small>Registro: {date(c.created_at)}</small></div><span className={c.account_status==="active"?"status-pill good":"status-pill bad"}>{c.account_status==="active"?"Activo":"Suspendido"}</span></div>
+        {showCreate&&<section className="admin-section admin-create-card"><div className="admin-section-head"><div><h2>Crear cuenta de cliente</h2><p>Configura sus datos y el tipo de plan inicial.</p></div><button className="admin-close" onClick={()=>setShowCreate(false)}>×</button></div>
+          <form className="admin-create-form" onSubmit={createCustomer}>
+            <label>Nombre<input value={name} onChange={e=>setName(e.target.value)} required placeholder="Nombre del cliente"/></label>
+            <label>Correo electrónico<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="cliente@correo.com"/></label>
+            <label>Contraseña inicial<input type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} required placeholder="Mínimo 8 caracteres"/></label>
+            <label>Plan<select value={newPlan} onChange={e=>setNewPlan(e.target.value)}><option value="free">Gratis</option><option value="premium">Premium</option></select></label>
+            {newPlan==="free"&&<label>Límite de activaciones al mes<input type="number" min="0" max="1000" value={newLimit} onChange={e=>setNewLimit(e.target.value)}/></label>}
+            <button className="admin-primary" disabled={busy}>{busy?"Creando…":"Crear cuenta y activar"}</button>
+          </form>
+        </section>}
+
+        <section className="admin-metrics">
+          <article className="admin-metric-card"><div className="admin-metric-icon">♙</div><span>CLIENTES REGISTRADOS</span><strong>{customers.length}</strong><small>Todos los perfiles</small></article>
+          <article className="admin-metric-card"><div className="admin-metric-icon cyan">▣</div><span>DISPOSITIVOS ACTIVOS</span><strong>{activeDevices}</strong><small>Equipos vinculados</small></article>
+          <article className="admin-metric-card"><div className="admin-metric-icon violet">✦</div><span>CLIENTES PREMIUM</span><strong>{premiumCustomers}</strong><small>Plan sin límite mensual</small></article>
+          <article className="admin-metric-card"><div className="admin-metric-icon amber">!</div><span>CUENTAS SUSPENDIDAS</span><strong>{suspended}</strong><small>Requieren revisión</small></article>
+        </section>
+
+        <section className="admin-section" id="customers">
+          <div className="admin-section-head admin-search-head"><div><div className="admin-section-kicker">GESTIÓN DE CUENTAS</div><h2>Clientes</h2><p>Busca usuarios y administra su acceso, plan y dispositivos.</p></div><div className="admin-search-wrap"><span>⌕</span><input className="admin-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar nombre o correo…"/></div></div>
+          <div className="admin-customer-list">
+            {filtered.map(c=>{const p=planMap.get(c.id);const cs=sources.filter(s=>s.user_id===c.id);const ds=devices.filter(d=>d.user_id===c.id);return <article className="admin-customer-card" key={c.id}>
+              <div className="admin-customer-top"><div className="admin-customer-identity"><span className="admin-customer-avatar">{(c.display_name||c.email||"CL").slice(0,2).toUpperCase()}</span><div><strong>{c.display_name||"Cliente"}</strong><small>{c.email}</small><small>Registrado: {date(c.created_at)}</small></div></div><span className={c.account_status==="active"?"status-pill good":"status-pill bad"}>{c.account_status==="active"?"Activo":"Suspendido"}</span></div>
               <div className="admin-customer-controls">
                 <label>Plan<select defaultValue={p?.plan_type??"free"} id={"plan-"+c.id}><option value="free">Gratis</option><option value="premium">Premium</option></select></label>
                 <label>Activaciones / mes<input type="number" min="0" max="1000" defaultValue={p?.monthly_activation_limit??3} id={"limit-"+c.id} disabled={p?.plan_type==="premium"}/></label>
@@ -123,20 +146,21 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
                 <button className="admin-small-primary" disabled={busy} onClick={()=>{const plan=(document.getElementById("plan-"+c.id) as HTMLSelectElement).value;const limit=Number((document.getElementById("limit-"+c.id) as HTMLInputElement).value);const expiry=(document.getElementById("expiry-"+c.id) as HTMLInputElement).value;void updatePlan(c.id,plan,limit,expiry)}}>Guardar plan</button>
                 <button className={c.account_status==="active"?"admin-small-danger":"admin-small-primary"} disabled={busy} onClick={()=>void toggleAccount(c)}>{c.account_status==="active"?"Suspender":"Reactivar"}</button>
               </div>
-              <div className="admin-customer-details">
+              <div className="admin-customer-details" id="resources">
                 <details><summary>Listas del cliente ({cs.length})</summary>{cs.length===0?<p className="admin-empty">Sin listas guardadas.</p>:cs.map(s=><div className="admin-resource" key={s.id}><span><strong>{s.label}</strong><small>{s.source_type} · {date(s.created_at)}</small></span><button className="admin-small-danger" disabled={busy} onClick={()=>void deleteSource(s.id)}>Eliminar</button></div>)}</details>
-                <details><summary>Dispositivos ({ds.length})</summary>{ds.length===0?<p className="admin-empty">Sin dispositivos registrados.</p>:ds.map(d=><div className="admin-resource" key={d.id}><span><strong>{d.device_name||"Dispositivo"}</strong><small>{d.platform} · {d.status} · {date(d.last_seen_at??d.activated_at)}</small></span>{d.status==="active"&&<button className="admin-small-danger" disabled={busy} onClick={()=>void revokeDevice(d.id,c.id)}>Revocar</button>}</div>)}</details>
+                <details><summary>Dispositivos ({ds.length})</summary>{ds.length===0?<p className="admin-empty">Sin dispositivos registrados.</p>:ds.map(d=><div className="admin-resource" key={d.id}><span><strong>{d.device_name||"Dispositivo"}</strong><small>{d.platform} · {d.status} · {date(d.last_seen_at??d.activated_at)}</small></span>{d.status==="active"&&<button className="admin-small-danger" disabled={busy} onClick={()=>void revokeDevice(d.id)}>Revocar</button>}</div>)}</details>
               </div>
-            </article>
-          })}
-          {filtered.length===0&&<div className="empty-state">No hay clientes que coincidan con la búsqueda.</div>}
-        </div>
-      </section>
+            </article>})}
+            {filtered.length===0&&<div className="empty-state">No hay clientes que coincidan con la búsqueda.</div>}
+          </div>
+        </section>
 
-      <section className="admin-section"><div className="admin-section-head"><div><h2>Actividad reciente</h2><p>Últimos movimientos de activación registrados.</p></div></div>
-        <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Evento</th><th>Cliente</th><th>Fecha</th></tr></thead><tbody>{events.map(e=><tr key={e.id}><td><span className="table-pill">{e.event_type}</span></td><td>{customers.find(c=>c.id===e.user_id)?.email??e.user_id}</td><td>{date(e.created_at)}</td></tr>)}{events.length===0&&<tr><td colSpan={3}>Todavía no hay eventos.</td></tr>}</tbody></table></div>
-      </section>
-      <div className="notice"><span>i</span><p><strong>Seguridad:</strong> las contraseñas nunca se muestran en el panel. Las credenciales privadas de M3U y Xtream tampoco se revelan; el administrador puede eliminar las listas, pero no leer sus secretos.</p></div>
-    </div>
+        <section className="admin-section" id="activity"><div className="admin-section-head"><div><div className="admin-section-kicker">SEGUIMIENTO DEL SISTEMA</div><h2>Actividad reciente</h2><p>Últimos movimientos de activación registrados.</p></div><span className="admin-count-pill">{events.length} eventos</span></div>
+          <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Evento</th><th>Cliente</th><th>Fecha</th></tr></thead><tbody>{events.map(e=><tr key={e.id}><td><span className="table-pill">{e.event_type}</span></td><td>{customers.find(c=>c.id===e.user_id)?.email??e.user_id}</td><td>{date(e.created_at)}</td></tr>)}{events.length===0&&<tr><td colSpan={3}>Todavía no hay eventos.</td></tr>}</tbody></table></div>
+        </section>
+        <div className="notice"><span>i</span><p><strong>Seguridad:</strong> las contraseñas nunca se muestran en el panel. Las credenciales privadas de M3U y Xtream tampoco se revelan; puedes administrar las listas sin exponer sus secretos.</p></div>
+        <footer className="admin-footer">MASTER IPTV PLAYER <span>•</span> PANEL DE ADMINISTRACIÓN</footer>
+      </div>
+    </section>
   </main>;
 }
