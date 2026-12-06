@@ -2,7 +2,9 @@ package com.masteriptv.player
 import android.os.Bundle
 import android.content.Context
 import android.provider.Settings
+import android.app.Activity
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -81,7 +83,8 @@ fun MasterPlayerApp() {
     var refreshing by remember { mutableStateOf(false) }
     var cacheLoaded by remember { mutableStateOf(false) }
     var loadedFromCache by remember { mutableStateOf(false) }
-    var page by remember { mutableStateOf("Inicio") }
+    var page by rememberSaveable { mutableStateOf("Inicio") }
+    var showExitDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val player=remember { ExoPlayer.Builder(context).build() }
     fun play(channel:Channel) { selected=channel; player.setMediaItem(MediaItem.fromUri(channel.url)); player.prepare(); player.playWhenReady=true }
@@ -174,7 +177,36 @@ fun MasterPlayerApp() {
             (categoryFilter == "Todos" || (categoryFilter == "Favoritos" && channel.url in favorites) || channel.group.equals(categoryFilter, true))
     }
     val visible = filtered
+
+    BackHandler(enabled = true) {
+        when {
+            showExitDialog -> showExitDialog = false
+            selected != null -> { player.pause(); selected = null }
+            page != "Inicio" -> page = "Inicio"
+            else -> showExitDialog = true
+        }
+    }
     MaterialTheme(colorScheme=darkColorScheme(primary=Blue,background=Navy,surface=Panel,onBackground=Color.White,onSurface=Color.White)) {
+        if (showExitDialog) {
+            AlertDialog(
+                onDismissRequest = { showExitDialog = false },
+                title = { Text("¿Quieres salir de Master IPTV Player?") },
+                text = { Text("Tu dispositivo seguirá vinculado y tu lista quedará guardada. Puedes volver a entrar cuando quieras.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showExitDialog = false
+                        (context as? Activity)?.finish()
+                    }) { Text("Salir") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showExitDialog = false }) { Text("Seguir viendo") }
+                },
+                containerColor = Panel,
+                titleContentColor = Color.White,
+                textContentColor = Muted
+            )
+        }
+
         Scaffold(containerColor=Navy,bottomBar={
             if(activated) NavigationBar(containerColor=Panel,contentColor=Color.White) {
                 listOf("Inicio","Canales").forEach { item ->
