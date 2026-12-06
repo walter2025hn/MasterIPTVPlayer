@@ -9,11 +9,11 @@ type Plan = { user_id:string; plan_type:string; monthly_activation_limit:number;
 type Source = { id:string; user_id:string; label:string; source_type:string; created_at:string };
 type Device = { id:string; user_id:string; device_name:string|null; platform:string; status:string; activated_at:string|null; last_seen_at:string|null };
 type Event = { id:string; user_id:string; event_type:string; created_at:string; details:unknown };
-type Props = { customers:Customer[]; plans:Plan[]; sources:Source[]; devices:Device[]; events:Event[] };
+type Props = { customers:Customer[]; plans:Plan[]; sources:Source[]; devices:Device[]; events:Event[]; section?: "overview"|"customers"|"activity"|"resources" };
 
 function date(value?:string|null){return value?new Date(value).toLocaleString("es-HN",{dateStyle:"medium",timeStyle:"short"}):"—"}
 
-export default function AdminDashboard({customers,plans,sources,devices,events}:Props){
+export default function AdminDashboard({customers,plans,sources,devices,events,section="overview"}:Props){
   const supabase=createClient();
   const [query,setQuery]=useState("");
   const [busy,setBusy]=useState(false);
@@ -86,10 +86,10 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
       <Link className="admin-brand" href="/"><img src="/master-logo.svg" alt="Master IPTV Player"/><span><b>MASTER</b><small>IPTV PLAYER</small></span></Link>
       <div className="admin-side-label">CENTRO DE CONTROL</div>
       <nav className="admin-nav">
-        <a className="admin-nav-link selected" href="#overview"><span>◈</span> Resumen</a>
-        <a className="admin-nav-link" href="#customers"><span>♙</span> Clientes</a>
-        <a className="admin-nav-link" href="#activity"><span>◷</span> Actividad</a>
-        <a className="admin-nav-link" href="#resources"><span>▣</span> Recursos</a>
+        <Link className={`admin-nav-link ${section==="overview"?"selected":""}`} href="/admin"><span>◈</span> Resumen</Link>
+        <Link className={`admin-nav-link ${section==="customers"?"selected":""}`} href="/admin/customers"><span>♙</span> Clientes</Link>
+        <Link className={`admin-nav-link ${section==="activity"?"selected":""}`} href="/admin/activity"><span>◷</span> Actividad</Link>
+        <Link className={`admin-nav-link ${section==="resources"?"selected":""}`} href="/admin/resources"><span>▣</span> Recursos</Link>
         <Link className="admin-nav-link" href="/admin/system"><span>◉</span> Estado del sistema</Link>
       </nav>
       <div className="admin-side-label admin-side-label-spaced">GESTIÓN</div>
@@ -113,12 +113,12 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
 
       <div className="admin-content" id="overview">
         <div className="admin-hero">
-          <div><div className="eyebrow">PANEL DE CONTROL · VISIÓN GENERAL</div><h1>Administración <span>Master</span></h1><p className="subtitle">Controla clientes, planes, dispositivos y actividad desde un solo lugar.</p></div>
-          <button className="admin-primary admin-create-trigger" onClick={()=>setShowCreate(v=>!v)}>＋ Nuevo cliente</button>
+          <div><div className="eyebrow">PANEL DE CONTROL · {section==="overview"?"VISIÓN GENERAL":section.toUpperCase()}</div><h1>{section==="overview"?"Administración":section==="customers"?"Gestión de":section==="activity"?"Registro de":"Gestión de"} <span>{section==="overview"?"Master":section==="customers"?"clientes":section==="activity"?"actividad":"recursos"}</span></h1><p className="subtitle">{section==="overview"?"Controla clientes, planes, dispositivos y actividad desde un solo lugar.":section==="customers"?"Administra cuentas, planes, vencimientos y acceso de clientes.":section==="activity"?"Consulta los movimientos recientes registrados en la plataforma.":"Revisa listas IPTV y dispositivos vinculados a cada cliente."}</p></div>
+          {(section==="overview"||section==="customers")&&<button className="admin-primary admin-create-trigger" onClick={()=>setShowCreate(v=>!v)}>＋ Nuevo cliente</button>}
         </div>
         {error&&<div className="form-alert error">{error}</div>}{message&&<div className="form-alert success">{message}</div>}
 
-        {showCreate&&<section className="admin-section admin-create-card"><div className="admin-section-head"><div><h2>Crear cuenta de cliente</h2><p>Configura sus datos y el tipo de plan inicial.</p></div><button className="admin-close" onClick={()=>setShowCreate(false)}>×</button></div>
+        {(section==="overview"||section==="customers")&&showCreate&&<section className="admin-section admin-create-card"><div className="admin-section-head"><div><h2>Crear cuenta de cliente</h2><p>Configura sus datos y el tipo de plan inicial.</p></div><button className="admin-close" onClick={()=>setShowCreate(false)}>×</button></div>
           <form className="admin-create-form" onSubmit={createCustomer}>
             <label>Nombre<input value={name} onChange={e=>setName(e.target.value)} required placeholder="Nombre del cliente"/></label>
             <label>Correo electrónico<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="cliente@correo.com"/></label>
@@ -129,14 +129,14 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
           </form>
         </section>}
 
-        <section className="admin-metrics">
+        {(section==="overview")&&<section className="admin-metrics">
           <article className="admin-metric-card"><div className="admin-metric-icon">♙</div><span>CLIENTES REGISTRADOS</span><strong>{customers.length}</strong><small>Todos los perfiles</small></article>
           <article className="admin-metric-card"><div className="admin-metric-icon cyan">▣</div><span>DISPOSITIVOS ACTIVOS</span><strong>{activeDevices}</strong><small>Equipos vinculados</small></article>
           <article className="admin-metric-card"><div className="admin-metric-icon violet">✦</div><span>CLIENTES PREMIUM</span><strong>{premiumCustomers}</strong><small>Plan sin límite mensual</small></article>
           <article className="admin-metric-card"><div className="admin-metric-icon amber">!</div><span>CUENTAS SUSPENDIDAS</span><strong>{suspended}</strong><small>Requieren revisión</small></article>
-        </section>
+        </section>}
 
-        <section className="admin-section" id="customers">
+        {(section==="overview"||section==="customers"||section==="resources")&&<section className="admin-section" id="customers">
           <div className="admin-section-head admin-search-head"><div><div className="admin-section-kicker">GESTIÓN DE CUENTAS</div><h2>Clientes</h2><p>Busca usuarios y administra su acceso, plan y dispositivos.</p></div><div className="admin-search-wrap"><span>⌕</span><input className="admin-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar nombre o correo…"/></div></div>
           <div className="admin-customer-list">
             {filtered.map(c=>{const p=planMap.get(c.id);const cs=sources.filter(s=>s.user_id===c.id);const ds=devices.filter(d=>d.user_id===c.id);return <article className="admin-customer-card" key={c.id}>
@@ -158,10 +158,11 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
           </div>
         </section>
 
-        <section className="admin-section" id="activity"><div className="admin-section-head"><div><div className="admin-section-kicker">SEGUIMIENTO DEL SISTEMA</div><h2>Actividad reciente</h2><p>Últimos movimientos de activación registrados.</p></div><span className="admin-count-pill">{events.length} eventos</span></div>
+        }
+        {(section==="overview"||section==="activity")&&<section className="admin-section" id="activity"><div className="admin-section-head"><div><div className="admin-section-kicker">SEGUIMIENTO DEL SISTEMA</div><h2>Actividad reciente</h2><p>Últimos movimientos de activación registrados.</p></div><span className="admin-count-pill">{events.length} eventos</span></div>
           <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Evento</th><th>Cliente</th><th>Fecha</th></tr></thead><tbody>{events.map(e=><tr key={e.id}><td><span className="table-pill">{e.event_type}</span></td><td>{customers.find(c=>c.id===e.user_id)?.email??e.user_id}</td><td>{date(e.created_at)}</td></tr>)}{events.length===0&&<tr><td colSpan={3}>Todavía no hay eventos.</td></tr>}</tbody></table></div>
-        </section>
-        <div className="notice"><span>i</span><p><strong>Seguridad:</strong> las contraseñas nunca se muestran en el panel. Las credenciales privadas de M3U y Xtream tampoco se revelan; puedes administrar las listas sin exponer sus secretos.</p></div>
+        </section>}
+        {(section==="overview")&&<div className="notice"><span>i</span><p><strong>Seguridad:</strong> las contraseñas nunca se muestran en el panel. Las credenciales privadas de M3U y Xtream tampoco se revelan; puedes administrar las listas sin exponer sus secretos.</p></div>}
         <footer className="admin-footer">MASTER IPTV PLAYER <span>•</span> PANEL DE ADMINISTRACIÓN</footer>
       </div>
     </section>
