@@ -35,9 +35,9 @@ export default function AdminDashboard({customers,plans,sources,devices,events}:
   async function createCustomer(e:FormEvent){
     e.preventDefault();setBusy(true);setError("");setMessage("");
     try{
-      const {data,error:invokeError}=await supabase.functions.invoke("admin-create-customer",{body:{email,password,displayName:name,planType:newPlan,monthlyLimit:Number(newLimit)}});
-      if(invokeError)throw invokeError;
-      if(data?.error)throw new Error(data.error);
+      const response=await fetch("/api/admin/customers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password,displayName:name,planType:newPlan,monthlyLimit:Number(newLimit)})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data?.error??"No se pudo crear la cuenta.");
       setMessage("Cuenta creada correctamente. El cliente ya puede iniciar sesión.");
       setEmail("");setName("");setPassword("");setShowCreate(false);window.location.reload();
     }catch(e){setError(e instanceof Error?e.message:"No se pudo crear la cuenta.");}
