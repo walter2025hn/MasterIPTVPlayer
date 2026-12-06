@@ -107,7 +107,7 @@ fun MasterPlayerApp() {
     // Al iniciar, el catálogo local aparece primero; la red solo se usa para actualizarlo.
     LaunchedEffect(cacheLoaded, loadedFromCache, activated) {
         if (!cacheLoaded || !loadedFromCache || !activated) return@LaunchedEffect
-        val deviceId = context.getSharedPreferences("master_player", MODE_PRIVATE).getString("device_id", null) ?: return@LaunchedEffect
+        val deviceId = context.getSharedPreferences("master_player", Context.MODE_PRIVATE).getString("device_id", null) ?: return@LaunchedEffect
         refreshing = true
         try {
             val text = withContext(Dispatchers.IO) {
@@ -136,7 +136,7 @@ fun MasterPlayerApp() {
                 }
                 if (result.optBoolean("success")) {
                     val deviceId = result.optString("device_id")
-                    context.getSharedPreferences("master_player", MODE_PRIVATE).edit().putString("device_id", deviceId).apply()
+                    context.getSharedPreferences("master_player", Context.MODE_PRIVATE).edit().putString("device_id", deviceId).apply()
                     status = "Dispositivo vinculado. Cargando catálogo…"
                     val text = withContext(Dispatchers.IO) {
                         httpPostText("$WEB_PANEL/api/player/playlist", JSONObject().put("deviceId", deviceId).put("fingerprint", fingerprint))
@@ -165,7 +165,7 @@ fun MasterPlayerApp() {
 
     fun toggleFavorite(url: String) {
         favorites = if (url in favorites) favorites - url else favorites + url
-        context.getSharedPreferences("master_player", MODE_PRIVATE).edit().putStringSet("favorites", favorites).apply()
+        context.getSharedPreferences("master_player", Context.MODE_PRIVATE).edit().putStringSet("favorites", favorites).apply()
     }
 
     val groups = channels.map { it.group }.filter { it.isNotBlank() && it != "General" }.distinct().sorted()
@@ -229,7 +229,7 @@ fun MasterPlayerApp() {
                                     placeholder={Text("BUSCAR CANALES, PELÍCULAS O SERIES")},leadingIcon={Icon(Icons.Default.Search,null)},
                                     trailingIcon={if(query.isNotEmpty()) IconButton(onClick={query=""}) { Icon(Icons.Default.Clear,"Limpiar") }})
                                 IconButton(onClick={
-                                    val deviceId=context.getSharedPreferences("master_player", MODE_PRIVATE).getString("device_id", null)
+                                    val deviceId=context.getSharedPreferences("master_player", Context.MODE_PRIVATE).getString("device_id", null)
                                     if(deviceId!=null && !refreshing) scope.launch {
                                         refreshing=true
                                         try {
