@@ -7,7 +7,7 @@ export default async function AdminPage() {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
-  if (user.app_metadata?.role !== "admin") redirect("/");
+  if (!["admin", "superadmin"].includes(String(user.app_metadata?.role ?? ""))) redirect("/");
 
   const [{ data: customers }, { data: plans }, { data: events }, { data: sources }, { data: devices }] = await Promise.all([
     supabase.from("profiles").select("id,email,display_name,account_status,created_at").order("created_at", { ascending: false }).limit(250),
