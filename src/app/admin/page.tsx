@@ -1,3 +1,4 @@
+import "./admin-polish.css";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import AdminDashboard from "@/components/admin-dashboard";
