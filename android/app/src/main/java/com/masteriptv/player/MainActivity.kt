@@ -1,5 +1,6 @@
 package com.masteriptv.player
 import android.os.Bundle
+import android.content.Context
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -90,9 +91,9 @@ fun MasterPlayerApp() {
         val saved = withContext(Dispatchers.IO) {
             runCatching { context.openFileInput("master_playlist.m3u").bufferedReader().use { it.readText() } }.getOrNull()
         }
-        favorites = context.getSharedPreferences("master_player", MODE_PRIVATE).getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
+        favorites = context.getSharedPreferences("master_player", Context.MODE_PRIVATE).getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
         if (!saved.isNullOrBlank()) {
-            val cached = parseM3u(saved)
+            val cached = withContext(Dispatchers.Default) { parseM3u(saved) }
             if (cached.isNotEmpty()) {
                 channels = cached
                 activated = true
